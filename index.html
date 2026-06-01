@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>邊配對方塊桌遊生成器</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#f4ede2; --panel:#fffaf2; --ink:#3a342c; --muted:#8a8073;
+    --line:#e3d8c5; --accent:#c2562f; --accent2:#7a8b5b;
+    --shadow:0 10px 30px rgba(80,60,40,.10);
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; font-family:"Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;
+    background:
+      radial-gradient(900px 500px at 85% -10%, #faf3e6 0, transparent 60%),
+      radial-gradient(700px 600px at -10% 110%, #f0e7d6 0, transparent 55%),
+      var(--bg);
+    color:var(--ink); min-height:100vh; line-height:1.6;
+  }
+  .wrap{max-width:1060px; margin:0 auto; padding:28px 20px 80px}
+  header.hero{
+    text-align:center; padding:30px 18px 22px; margin-bottom:22px;
+    border-bottom:2px dashed var(--line);
+  }
+  header.hero h1{
+    margin:0 0 6px; font-size:clamp(24px,4.4vw,38px); letter-spacing:.04em;
+    font-weight:800; color:var(--ink);
+  }
+  header.hero p{margin:0; color:var(--muted); font-size:15px}
+  .grid2{display:grid; grid-template-columns:340px 1fr; gap:22px}
+  @media(max-width:840px){.grid2{grid-template-columns:1fr}}
+  /* ===== 手機優化 ===== */
+  @media(max-width:560px){
+    .wrap{padding:16px 12px 56px}
+    header.hero{padding:18px 10px 16px; margin-bottom:16px}
+    header.hero h1{font-size:23px}
+    .grid2{gap:16px}
+    .panel{padding:16px; border-radius:14px}
+    .seg{gap:6px}
+    .seg button{min-width:0; padding:11px 4px; font-size:14px}
+    .btn{padding:15px; font-size:17px}   /* 觸控更好按 */
+    .preview-head{flex-direction:column; align-items:flex-start; gap:6px}
+    .preview-head h2{font-size:15px}
+    /* 設定面板放到預覽前面，先設定再看結果 */
+  }
+  .panel{
+    background:var(--panel); border:1px solid var(--line); border-radius:16px;
+    padding:20px; box-shadow:var(--shadow);
+  }
+  .panel h2{font-size:16px; margin:0 0 14px; letter-spacing:.05em; color:var(--accent)}
+  label{display:block; font-size:13px; color:var(--muted); margin:14px 0 6px; font-weight:600}
+  select,input[type=text]{
+    width:100%; font-size:16px; padding:10px 12px; border:1px solid var(--line);
+    border-radius:10px; background:#fff; color:var(--ink); font-family:inherit;
+  }
+  .row{display:flex; gap:10px}
+  .row>*{flex:1}
+  .seg{display:flex; gap:8px; flex-wrap:wrap}
+  .seg button{
+    flex:1; min-width:64px; padding:9px 6px; border:1px solid var(--line); background:#fff;
+    border-radius:10px; cursor:pointer; font-size:14px; font-family:inherit; color:var(--ink);
+    transition:.15s;
+  }
+  .seg button.on{background:var(--accent); color:#fff; border-color:var(--accent)}
+  .btn{
+    width:100%; margin-top:18px; padding:13px; border:none; border-radius:12px; cursor:pointer;
+    font-size:16px; font-weight:700; font-family:inherit; letter-spacing:.05em;
+    background:var(--accent); color:#fff; transition:.15s;
+  }
+  .btn:hover{filter:brightness(1.05)}
+  .btn.alt{background:var(--accent2); margin-top:10px}
+  .hint{font-size:12px; color:var(--muted); margin-top:6px}
+  .preview-head{display:flex; justify-content:space-between; align-items:center; margin-bottom:12px}
+  .preview-head h2{margin:0}
+  .tag{font-size:12px; color:var(--muted); background:#fff; border:1px solid var(--line); padding:4px 10px; border-radius:20px}
+  #preview{display:flex; flex-direction:column; align-items:center; gap:18px; width:100%}
+  .preview-page{position:relative; width:100%}
+  .pp-label{font-size:13px; font-weight:700; color:var(--accent); margin-bottom:6px; text-align:center}
+  /* 動態縮放容器：JS 計算 scale，高度由 padding-top 比例撐出 */
+  .pp-frame{position:relative; width:100%; overflow:hidden}
+  .pp-frame .a4{position:absolute; top:0; left:0; transform-origin:top left}
+  /* ====== A4 列印模板 ====== */
+  .a4{
+    width:794px; height:1123px; background:#fff; color:#2a2620; position:relative;
+    font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif;
+    overflow:hidden;
+  }
+  .a4-pad{position:absolute; inset:0; padding:46px 44px 70px}
+  .sheet-header{
+    border-bottom:3px solid #2a2620; padding-bottom:12px; margin-bottom:22px;
+  }
+  .sheet-header .t1{font-size:25px; font-weight:800; letter-spacing:.05em}
+  .sheet-header .t2{font-size:13px; color:#6a6256; margin-top:4px}
+  .rule-box{
+    border:1.5px solid #cdbfa6; border-radius:10px; padding:12px 16px; margin-bottom:22px;
+    font-size:12.5px; line-height:1.85; background:#fbf6ec;
+  }
+  .rule-box b{color:#b04a26}
+  .cards-grid{display:grid; gap:26px; justify-content:center}
+  .card-cell{display:flex; flex-direction:column; align-items:center; gap:7px}
+  .card-tiles{
+    display:grid; grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr;
+    gap:3px; padding:3px; background:#2a2620; border-radius:8px;
+  }
+  .tile{border-radius:4px}
+  .card-no{font-size:12px; color:#6a6256; font-weight:700}
+  .sheet-footer{
+    position:absolute; left:44px; right:44px; bottom:30px; text-align:center;
+    font-size:11.5px; color:#857c6d; border-top:1px solid #e0d6c4; padding-top:9px;
+  }
+  .ans-line{font-size:12px; color:#6a6256; margin:4px 0; line-height:1.9}
+  .ans-grid{display:grid; gap:4px; margin-top:8px; justify-content:start}
+  .mini{display:grid; grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr; gap:2px; padding:2px; background:#2a2620; border-radius:4px; width:54px; height:54px}
+  .mini .tile{border-radius:2px}
+  .ans-cell{display:flex; flex-direction:column; align-items:center; gap:3px; font-size:9px; color:#6a6256}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <h1>邊配對方塊桌遊生成器</h1>
+    <p>2×2 四色方塊・相鄰邊「顏色與順序」皆須對應的拼接益智桌遊</p>
+    <p style="margin-top:8px; font-size:13px; color:var(--accent2); font-weight:700; letter-spacing:.06em">設計者：愛迪樂　鍾孟修　職能治療師</p>
+  </header>
+
+  <div class="grid2">
+    <!-- 設定面板 -->
+    <div class="panel">
+      <h2>遊戲設定</h2>
+
+      <label>拼盤尺寸（玩家最終要拼成的形狀）</label>
+      <div class="seg" id="sizeSeg">
+        <button data-w="2" data-h="2">2×2</button>
+        <button data-w="3" data-h="3" class="on">3×3</button>
+        <button data-w="4" data-h="4">4×4</button>
+        <button data-w="2" data-h="3">2×3</button>
+        <button data-w="3" data-h="4">3×4</button>
+      </div>
+      <div class="hint">每格放一張卡。3×3＝9 張卡。</div>
+
+      <label>使用色數（共六色中取用）</label>
+      <div class="seg" id="paletteSeg">
+        <button data-p="4">4 色</button>
+        <button data-p="5">5 色</button>
+        <button data-p="6" class="on">6 色</button>
+      </div>
+      <div class="hint">色數越少越難（顏色更易重複、干擾更多）。</div>
+
+      <label>難度（額外干擾卡）</label>
+      <div class="seg" id="diffSeg">
+        <button data-d="0" class="on">無</button>
+        <button data-d="2">+2 張</button>
+        <button data-d="4">+4 張</button>
+      </div>
+      <div class="hint">加入無法正確拼入的混淆卡，提高挑戰。</div>
+
+      <label>亂數種子（相同種子＝相同題目）</label>
+      <input type="text" id="seed" placeholder="留空則隨機">
+
+      <button class="btn" id="genBtn">產生題目</button>
+      <button class="btn alt" id="pdfBtn">下載 PDF（題目＋解答）</button>
+      <div class="hint" id="status"></div>
+    </div>
+
+    <!-- 預覽 -->
+    <div class="panel">
+      <div class="preview-head">
+        <h2>預覽（題目頁＋解答頁）</h2>
+        <span class="tag" id="seedTag">—</span>
+      </div>
+      <div id="preview"></div>
+    </div>
+  </div>
+</div>
+
+<!-- 離屏渲染容器 -->
+<div id="render" style="position:fixed; left:-99999px; top:0"></div>
+
+<script>
+const PALETTE = [
+  {name:'紅', hex:'#d94f3d'},
+  {name:'藍', hex:'#3d7fd9'},
+  {name:'黃', hex:'#e8b93a'},
+  {name:'綠', hex:'#5aa84f'},
+  {name:'橘', hex:'#e08a2e'},
+  {name:'紫', hex:'#8a5fc0'}
+];
+// 小方塊位置：tiles[0]=左上 TL, [1]=右上 TR, [2]=左下 BL, [3]=右下 BR
+// 邊對應：右邊 = [TR,BR]；左邊 = [TL,BL]；上邊 = [TL,TR]；下邊 = [BL,BR]
+// 規則：右卡的左邊 [TL,BL] 必須等於 左卡的右邊 [TR,BR]（含順序）
+//       下卡的上邊 [TL,TR] 必須等於 上卡的下邊 [BL,BR]（含順序）
+
+// 可重現亂數
+function makeRng(seedStr){
+  let h=1779033703^seedStr.length;
+  for(let i=0;i<seedStr.length;i++){h=Math.imul(h^seedStr.charCodeAt(i),3432918353);h=h<<13|h>>>19;}
+  return function(){h=Math.imul(h^h>>>16,2246822507);h=Math.imul(h^h>>>13,3266489909);h=(h^h>>>16)>>>0;return h/4294967296;};
+}
+function pick(rng,n){return Math.floor(rng()*n);}
+
+let current=null;
+
+function generate(){
+  const seg=q=>document.querySelector(q+' .on');
+  const sBtn=seg('#sizeSeg');
+  const W=+sBtn.dataset.w, H=+sBtn.dataset.h;
+  const P=+seg('#paletteSeg').dataset.p;
+  const D=+seg('#diffSeg').dataset.d;
+  let seed=document.getElementById('seed').value.trim();
+  if(!seed){seed=String(Math.floor(Math.random()*1e9));}
+  const rng=makeRng(seed);
+  const colors=PALETTE.slice(0,P);
+
+  // 先建立「解答盤」：每個格點(共 (W+1)x(H+1) 交叉) 不需要，
+  // 改用邊著色法：為每條內部與外部邊上的兩個tile指定顏色，確保自洽。
+  // 做法：先決定每張卡四個tile顏色，使相鄰邊匹配。
+  // 用網格節點法：定義水平邊與垂直邊的顏色對。
+  // 每張卡 tile 由其四條邊推得：
+  //  TL = 上邊左 & 左邊上 -> 需一致 => 直接以「角」著色更穩。
+  // 採用角著色：每個小方塊 = 該卡某角，鄰卡共享邊上的兩tile須相等。
+  // 等價於：為棋盤的每一條「邊段」(edge segment)指定顏色。
+  // 一張卡的4 tile 來自其4 條外圍半邊；相鄰卡在共享邊上的兩 tile 重用同一對顏色即自然匹配。
+  // 實作：先給每條垂直內/外邊指定 [上,下] 顏色；每條水平邊指定[左,右]顏色；
+  // tile 顏色 = 該角所屬的兩條邊指定值需相容 -> 為避免衝突，直接逐格賦值並讓右/下鄰繼承。
+
+  const grid=[]; // grid[r][c] = [TL,TR,BL,BR] color index
+  for(let r=0;r<H;r++){grid.push([]);for(let c=0;c<W;c++){
+    let TL,TR,BL,BR;
+    // 左鄰存在 -> 左邊 [TL,BL] = 左鄰右邊 [TR,BR]
+    if(c>0){TL=grid[r][c-1][1]; BL=grid[r][c-1][3];}
+    // 上鄰存在 -> 上邊 [TL,TR] = 上鄰下邊 [BL,BR]
+    if(r>0){const up=grid[r-1][c]; TL=up[2]; TR=up[3];}
+    if(TL===undefined) TL=pick(rng,P);
+    if(TR===undefined) TR=pick(rng,P);
+    if(BL===undefined) BL=pick(rng,P);
+    if(BR===undefined) BR=pick(rng,P);
+    grid[r][c]=[TL,TR,BL,BR];
+  }}
+
+  // 收集卡片
+  const cards=[];
+  for(let r=0;r<H;r++)for(let c=0;c<W;c++){
+    cards.push({tiles:grid[r][c].slice(), sol:{r,c}});
+  }
+  // 干擾卡
+  for(let i=0;i<D;i++){
+    cards.push({tiles:[pick(rng,P),pick(rng,P),pick(rng,P),pick(rng,P)], sol:null, decoy:true});
+  }
+  // 打亂卡片顯示順序 + 隨機旋轉（旋轉資訊不顯示，玩家需自行轉）
+  for(let i=cards.length-1;i>0;i--){const j=pick(rng,i+1);[cards[i],cards[j]]=[cards[j],cards[i]];}
+  cards.forEach((card,i)=>{
+    const rot=pick(rng,4);
+    let t=card.tiles.slice();
+    for(let k=0;k<rot;k++) t=[t[2],t[0],t[3],t[1]]; // 順時針90: TL<-BL,TR<-TL,BL<-BR,BR<-TR
+    card.tiles=t; card.label=i+1; card.rot=rot;
+  });
+
+  current={W,H,P,D,seed,colors,cards};
+  document.getElementById('seedTag').textContent='種子：'+seed;
+  document.getElementById('status').textContent='已產生 '+cards.length+' 張卡（目標拼盤 '+W+'×'+H+'）';
+  renderPreview();
+}
+
+function tileHTML(idx,colors){return '<div class="tile" style="background:'+colors[idx].hex+'"></div>';}
+
+function cardTilesHTML(tiles,colors,px){
+  const s=px?('width:'+px+'px;height:'+px+'px;'):'';
+  return '<div class="card-tiles" style="'+s+'">'+
+    tiles.map(t=>tileHTML(t,colors)).join('')+'</div>';
+}
+
+function buildSheet(showAnswer){
+  const {W,H,P,D,seed,colors,cards}=current;
+  const cols=Math.min(4, Math.ceil(Math.sqrt(cards.length)));
+  const rows=Math.ceil(cards.length/cols);
+  // 寬度與高度雙重限制，取較小者；題目區可用高約 760px
+  const gapPx=28;
+  const byW=Math.floor((706-(cols-1)*gapPx)/cols);
+  const byH=Math.floor((760-(rows-1)*gapPx)/rows)-24;
+  const tilePx=Math.max(110, Math.min(byW, byH));
+  let html='<div class="a4"><div class="a4-pad">';
+  html+='<div class="sheet-header"><div class="t1">邊配對方塊桌遊</div>'+
+        '<div class="t2">目標拼盤：'+W+'×'+H+'　使用色數：'+P+' 色　卡片數：'+cards.length+
+        (D?'（含 '+D+' 張干擾卡）':'')+'　種子：'+seed+'</div></div>';
+  if(!showAnswer){
+    html+='<div class="rule-box">'+
+      '<b>玩法：</b>每張卡是 2×2 四色方塊。把所有卡（干擾卡除外）拼成 '+W+'×'+H+' 的大方盤。<br>'+
+      '<b>配對規則：</b>兩張卡相鄰時，<b>接觸邊上的兩個小方塊顏色必須相同，且上下／左右順序也要對齊</b>。<br>'+
+      '<b>提示：</b>卡片可自由旋轉 90°，請動手轉轉看。本遊戲可能有不止一種正確拼法。'+(D?'有幾張卡無法正確拼入，是干擾卡。':'')+
+      '</div>';
+    html+='<div class="cards-grid" style="grid-template-columns:repeat('+cols+',auto); gap:'+gapPx+'px">';
+    cards.forEach(card=>{
+      html+='<div class="card-cell">'+cardTilesHTML(card.tiles,colors,tilePx)+
+            '<div class="card-no" style="font-size:14px">卡 '+card.label+'</div></div>';
+    });
+    html+='</div>';
+  }else{
+    html+='<div class="rule-box"><b>解答（其中一種）：</b>下圖為一種正確拼盤（'+W+'×'+H+'）。本桌遊通常存在多種合法拼法，孩子拼出任一種「所有相鄰邊皆吻合」的結果都算成功。每格標示此解所放入的卡號與旋轉角度。</div>';
+    // 依 sol 還原盤面
+    const placed={};
+    cards.forEach(c=>{if(c.sol) placed[c.sol.r+'_'+c.sol.c]=c;});
+    const agap=8;
+    const aByW=Math.floor((706-(W-1)*agap)/W);
+    const aByH=Math.floor((730-(H-1)*agap)/H)-20;
+    const mp=Math.min(aByW, aByH);
+    html+='<div class="ans-grid" style="grid-template-columns:repeat('+W+','+mp+'px); gap:'+agap+'px">';
+    for(let r=0;r<H;r++)for(let c=0;c<W;c++){
+      const card=placed[r+'_'+c];
+      // 還原成「拼好」的方向（解答盤用原始解，不旋轉）
+      const orig=solTiles(card);
+      html+='<div class="ans-cell" style="font-size:12px">'+
+        '<div class="mini" style="width:'+mp+'px;height:'+mp+'px">'+orig.map(t=>tileHTML(t,colors)).join('')+'</div>'+
+        '<div>卡'+card.label+'・轉'+(card.rot*90)+'°</div></div>';
+    }
+    html+='</div>';
+    html+='<div class="ans-line" style="margin-top:14px"><b>干擾卡：</b>'+
+      (D? cards.filter(c=>c.decoy).map(c=>'卡'+c.label).join('、') : '無')+'</div>';
+  }
+  html+='<div class="sheet-footer">設計者：愛迪樂　鍾孟修　職能治療師</div>';
+  html+='</div></div>';
+  return html;
+}
+// 取得卡片「解答方向」的 tiles（反轉顯示時的旋轉）
+function solTiles(card){
+  let t=card.tiles.slice();
+  const back=(4-card.rot)%4;
+  for(let k=0;k<back;k++) t=[t[2],t[0],t[3],t[1]];
+  return t;
+}
+
+function renderPreview(){
+  const pv=document.getElementById('preview');
+  pv.innerHTML=
+    '<div class="preview-page"><div class="pp-label">▼ 題目頁</div><div class="pp-frame">'+buildSheet(false)+'</div></div>'+
+    '<div class="preview-page"><div class="pp-label">▼ 解答頁</div><div class="pp-frame">'+buildSheet(true)+'</div></div>';
+  scalePreview();
+}
+function scalePreview(){
+  // A4 模板固定 794×1123，依各 pp-frame 實際寬度縮放
+  document.querySelectorAll('#preview .pp-frame').forEach(frame=>{
+    const w=frame.clientWidth;
+    const scale=w/794;
+    const a4=frame.querySelector('.a4');
+    if(a4){
+      a4.style.transform='scale('+scale+')';
+      frame.style.height=(1123*scale)+'px';
+    }
+  });
+}
+window.addEventListener('resize',()=>{ if(current) scalePreview(); });
+
+async function downloadPDF(){
+  if(!current){generate();}
+  const status=document.getElementById('status');
+  status.textContent='PDF 產生中…';
+  const {jsPDF}=window.jspdf;
+  const pdf=new jsPDF('p','mm','a4');
+  const render=document.getElementById('render');
+  const sheets=[buildSheet(false), buildSheet(true)];
+  for(let i=0;i<sheets.length;i++){
+    render.innerHTML=sheets[i];
+    const node=render.querySelector('.a4');
+    const canvas=await html2canvas(node,{scale:2,backgroundColor:'#ffffff'});
+    const img=canvas.toDataURL('image/jpeg',0.92);
+    if(i>0) pdf.addPage();
+    pdf.addImage(img,'JPEG',0,0,210,297);
+  }
+  render.innerHTML='';
+  pdf.save('邊配對方塊桌遊_'+current.seed+'.pdf');
+  status.textContent='已下載 PDF';
+}
+
+// 區段切換
+document.querySelectorAll('.seg').forEach(seg=>{
+  seg.addEventListener('click',e=>{
+    if(e.target.tagName!=='BUTTON')return;
+    seg.querySelectorAll('button').forEach(b=>b.classList.remove('on'));
+    e.target.classList.add('on');
+  });
+});
+document.getElementById('genBtn').addEventListener('click',generate);
+document.getElementById('pdfBtn').addEventListener('click',downloadPDF);
+generate();
+</script>
+</body>
+</html>
